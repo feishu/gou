@@ -1,7 +1,10 @@
 package share
 
 import (
+	"context"
+
 	"github.com/yaoapp/kun/maps"
+	"github.com/yaoapp/xun/dbal/query"
 )
 
 // DSL QueryDSL Interface
@@ -11,6 +14,12 @@ type DSL interface {
 	Get(data maps.Map) []Record      // 执行查询并返回数据记录集合
 	Paginate(data maps.Map) Paginate // 执行查询并返回带分页信息的数据记录数组
 	First(data maps.Map) Record      // 执行查询并返回一条数据记录
+}
+
+// QueryBinder 允许按次克隆并绑定 Context / 事务 Query 副本，避免污染全局注册的 DSL 单例
+type QueryBinder interface {
+	BindQuery(ctx context.Context, qb query.Query) DSL
+	BaseQuery() query.Query
 }
 
 // Record 数据记录

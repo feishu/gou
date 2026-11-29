@@ -346,6 +346,9 @@ func (mod *Model) SecureDeleteByID(ctx context.Context, global map[string]interf
 
 // SecureDeleteWhere 批量条件安全删除：注入行级权限与安全级联
 func (mod *Model) SecureDeleteWhere(ctx context.Context, global map[string]interface{}, param QueryParam, options ...DeleteOptions) (int, error) {
+	if param.Context == nil && ctx != nil {
+		param.Context = ctx
+	}
 	if mod.Protected {
 		return 0, fmt.Errorf("%w: model [%s] is protected from deletion", ErrModelProtected, mod.ID)
 	}

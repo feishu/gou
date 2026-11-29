@@ -2,6 +2,7 @@ package gou
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -97,6 +98,23 @@ func (gou *Query) Clone() *Query {
 	return &new
 }
 
+// BindQuery 返回绑定了指定 Context 与事务 Query 的浅拷贝副本（不修改原实例）
+func (gou *Query) BindQuery(ctx context.Context, qb query.Query) share.DSL {
+	copied := *gou
+	if qb != nil {
+		copied.Query = qb
+	}
+	if ctx != nil && copied.Query != nil {
+		copied.Query = copied.Query.WithContext(ctx)
+	}
+	return &copied
+}
+
+// BaseQuery 返回当前 Query 引擎绑定的底层 xun Query
+func (gou *Query) BaseQuery() query.Query {
+	return gou.Query
+}
+
 // New 克隆对象
 func New() *Query {
 	var new Query = Query{}
@@ -175,13 +193,23 @@ func (gou Query) Run(data maps.Map) interface{} {
 		utils.Dump(bindings)
 	}
 
-	// 针对裸 SQL 事务进行反模式警示，防止连接池污染与数据回滚失效
+	// 针对裸 SQL 事务控制语句进行防护：
+	// - 活跃物理事务内禁止裸 BEGIN/START TRANSACTION/COMMIT/ROLLBACK（会破坏外层 *sqlx.Tx 状态机）
+	// - 非事务模式下维持反模式警告，提示使用原生 Transaction 闭包
 	trimmedSQL := strings.ToUpper(strings.TrimSpace(sql))
-	if strings.HasPrefix(trimmedSQL, "START TRANSACTION") || strings.HasPrefix(trimmedSQL, "BEGIN") {
-		log.Warn("[Query] WARNING: Executing raw '%s' via connection pool is an unsafe anti-pattern. Statements run on detached connections and will NOT roll back atomically. Please use model.Transaction closure instead.", sql)
+	isRawTxBegin := strings.HasPrefix(trimmedSQL, "START TRANSACTION") || trimmedSQL == "BEGIN" || strings.HasPrefix(trimmedSQL, "BEGIN ") || strings.HasPrefix(trimmedSQL, "BEGIN;")
+	isRawTxEnd := trimmedSQL == "COMMIT" || strings.HasPrefix(trimmedSQL, "COMMIT ") || strings.HasPrefix(trimmedSQL, "COMMIT;") ||
+		trimmedSQL == "ROLLBACK" || strings.HasPrefix(trimmedSQL, "ROLLBACK ") || strings.HasPrefix(trimmedSQL, "ROLLBACK;")
+
+	if qb.Tx() != nil && (isRawTxBegin || isRawTxEnd) {
+		exception.New("[Query] 禁止在物理事务内执行裸 SQL 事务控制语句 (%s)，请通过 Transaction 闭包管理提交与回滚", 500, trimmedSQL).Throw()
+	}
+	if isRawTxBegin {
+		log.Warn("[Query] WARNING: Executing raw '%s' via connection pool is an unsafe anti-pattern. Statements run on detached connections and will NOT roll back atomically. Please use Query.Transaction / model.Transaction closure instead.", sql)
 	}
 
-	res, err := qb.DB().Exec(sql, bindings...)
+	// 统一收口到 xun Executor（事务模式下自动走 builder.tx.ExecContext，避免 qb.DB() 旁路）
+	res, err := qb.ExecWrite(sql, bindings...)
 	if err != nil {
 		exception.New("数据查询错误 %s", 500, err.Error()).Throw()
 	}

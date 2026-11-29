@@ -530,7 +530,8 @@ func processSelectOption(process *process.Process) interface{} {
 	}
 
 	query := QueryParam{
-		Select: []interface{}{name, value},
+		Context: process.Context,
+		Select:  []interface{}{name, value},
 		Wheres: []QueryWhere{
 			{Column: name, OP: "like", Value: keyword},
 		},
@@ -698,7 +699,7 @@ func processUpsert(process *process.Process) interface{} {
 		}
 	}
 
-	id, err := mod.Upsert(row, uniqueBy, updateColumns)
+	id, err := mod.Upsert(row, uniqueBy, updateColumns, process.Context)
 	if err != nil {
 		exception.Err(err, 500).Throw()
 	}

@@ -33,7 +33,7 @@ func Alias(name, alias string) {
 
 // Select choose one engine
 func Select(name string) (share.DSL, error) {
-	engine, has := Engines[name]
+	engine, has := Engines[strings.ToLower(strings.TrimSpace(name))]
 	if !has {
 		return nil, fmt.Errorf("%s not found", name)
 	}

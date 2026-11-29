@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"github.com/yaoapp/gou/helper"
+	"github.com/yaoapp/gou/model"
 	"github.com/yaoapp/gou/process"
+	"github.com/yaoapp/gou/query/share"
 	"github.com/yaoapp/kun/maps"
 )
 
@@ -116,7 +118,18 @@ func (flow *Flow) RunQuery(node *Node, ctx *Context, data maps.Map) (interface{}
 
 	var res interface{}
 	outs := []interface{}{}
-	resp := node.DSL.Run(data)
+	dsl := node.DSL
+	if ctx != nil && ctx.Context != nil && *ctx.Context != nil {
+		flowCtx := *ctx.Context
+		if binder, ok := dsl.(share.QueryBinder); ok {
+			if sess, hasTx := model.TxForConnector(flowCtx, node.Engine); hasTx {
+				dsl = binder.BindQuery(flowCtx, sess.Query)
+			} else {
+				dsl = binder.BindQuery(flowCtx, nil)
+			}
+		}
+	}
+	resp := dsl.Run(data)
 
 	if node.Outs == nil || len(node.Outs) == 0 {
 		res = resp

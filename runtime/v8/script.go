@@ -12,8 +12,10 @@ import (
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/yaoapp/gou/application"
+	"github.com/yaoapp/gou/model"
 	"github.com/yaoapp/gou/process"
 	"github.com/yaoapp/kun/exception"
+	"github.com/yaoapp/kun/log"
 	"rogchap.com/v8go"
 )
 
@@ -751,20 +753,48 @@ func (script *Script) execPool(process *process.Process) interface{} {
 		}
 	}
 
-	runner, err := dispatcher.SelectContext(ctx, time.Duration(runtimeOption.DefaultTimeout)*time.Millisecond)
-	if err != nil {
-		exception.New("scripts.%s.%s %s", 500, script.ID, process.Method, err.Error()).Throw()
-		return nil
-	}
-
-	return runner.ExecInvocation(runnerInvocation{
+	inv := runnerInvocation{
 		ctx:    ctx,
 		script: script,
 		method: process.Method,
 		args:   process.Args,
 		sid:    process.Sid,
 		global: process.Global,
-	})
+	}
+
+	runner, err := dispatcher.SelectContext(ctx, time.Duration(runtimeOption.DefaultTimeout)*time.Millisecond)
+	if err != nil {
+		// 事务内嵌套调用 Process('scripts.*') 时，若外层 Runner 持 DB 物理连接与行锁并占满主池，
+		// 在主事务 ctx 未取消的前提下自动回退到一次性隔离 Runner 执行并立即销毁，彻底阻断池饥饿死锁。
+		if _, inTx := model.TxFromContext(ctx); inTx && ctx.Err() == nil {
+			log.Warn("[V8] Runner pool exhausted inside active transaction for scripts.%s.%s (%s); using transient runner", script.ID, process.Method, err.Error())
+			return script.execTransientRunner(inv)
+		}
+		exception.New("scripts.%s.%s %s", 500, script.ID, process.Method, err.Error()).Throw()
+		return nil
+	}
+
+	return runner.ExecInvocation(inv)
+}
+
+func (script *Script) execTransientRunner(inv runnerInvocation) interface{} {
+	transient := NewRunner(false, nil)
+	ready := make(chan error, 1)
+	go transient.Start(ready)
+
+	select {
+	case err := <-ready:
+		if err != nil {
+			exception.New("scripts.%s.%s transient runner start failed: %s", 500, script.ID, inv.method, err.Error()).Throw()
+			return nil
+		}
+	case <-inv.ctx.Done():
+		transient.Destroy(nil)
+		exception.New("scripts.%s.%s %s", 500, script.ID, inv.method, inv.ctx.Err().Error()).Throw()
+		return nil
+	}
+
+	return transient.ExecInvocation(inv)
 }
 
 // ContextTimeout 获取脚本运行时的上下文超时时长 (Context Lifetime Deadline)

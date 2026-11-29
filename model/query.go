@@ -151,6 +151,7 @@ func (param QueryParam) withHasOneThrough(stack *QueryStack, rel Relation, with 
 func (param QueryParam) withHasOne(stack *QueryStack, rel Relation, with With) {
 	withModel := Select(rel.Model)
 	withParam := with.Query
+	withParam.Context = param.Context
 	withParam.Model = rel.Model
 	withParam.Table = withModel.MetaData.Table.Name
 	alias := rel.Name
@@ -456,6 +457,7 @@ func (param QueryParam) withHasMany(stack *QueryStack, rel Relation, with With) 
 
 	withModel := Select(rel.Model)
 	withParam := with.Query
+	withParam.Context = param.Context
 	withParam.Model = rel.Model
 	withParam.Table = withModel.MetaData.Table.Name
 	withParam.Alias = withParam.Table

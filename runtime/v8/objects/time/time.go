@@ -1,9 +1,11 @@
 package time
 
 import (
+	"context"
 	"fmt"
 	"time"
 
+	"github.com/yaoapp/gou/model"
 	"github.com/yaoapp/gou/process"
 	"github.com/yaoapp/gou/runtime/v8/bridge"
 	"github.com/yaoapp/kun/log"
@@ -83,7 +85,7 @@ func (obj *Object) after(iso *v8go.Isolate) *v8go.FunctionTemplate {
 					return
 				}
 
-				res, err := p.Exec()
+				res, err := p.WithContext(model.WithoutTx(context.Background())).Exec()
 				if err != nil {
 					log.Error("time.after %d: %s process error: %s, args: %v", ms, name, err.Error(), goArgs)
 					return

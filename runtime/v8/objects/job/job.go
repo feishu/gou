@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yaoapp/gou/model"
 	"github.com/yaoapp/gou/process"
 	"github.com/yaoapp/gou/runtime/v8/bridge"
 	"rogchap.com/v8go"
@@ -105,6 +106,7 @@ func (obj *Object) ExportFunction(iso *v8go.Isolate) *v8go.FunctionTemplate {
 				return
 			default:
 				goRes, err := process.New(exec, goArgs...).
+					WithContext(model.WithoutTx(ctx)).
 					WithGlobal(share.Global).
 					WithSID(share.Sid).
 					Exec()
