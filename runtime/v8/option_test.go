@@ -12,4 +12,10 @@ func TestOptionValidateDefaultsRuntimePoolSize(t *testing.T) {
 	if option.MaxSize != 100 {
 		t.Fatalf("期望默认 MaxSize 为 100，实际为 %d", option.MaxSize)
 	}
+	if option.DefaultTimeout != 5000 {
+		t.Fatalf("期望默认 DefaultTimeout 为 5000ms，实际为 %d", option.DefaultTimeout)
+	}
+	if option.ContextTimeout != 60000 {
+		t.Fatalf("期望默认 ContextTimeout 为 60000ms，实际为 %d", option.ContextTimeout)
+	}
 }

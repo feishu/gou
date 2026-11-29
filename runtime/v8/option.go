@@ -34,11 +34,11 @@ func (option *Option) Validate() {
 	}
 
 	if option.DefaultTimeout == 0 {
-		option.DefaultTimeout = 200
+		option.DefaultTimeout = 5000
 	}
 
 	if option.ContextTimeout == 0 {
-		option.ContextTimeout = 200
+		option.ContextTimeout = 60000
 	}
 
 	if option.ContetxQueueSize == 0 {
