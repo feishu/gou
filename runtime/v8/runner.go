@@ -408,8 +408,8 @@ func (runner *Runner) _exec() {
 	// Set the global data
 	global := ctx.Global()
 
-	// Ensure console is set on context if not provided by template
-	if global != nil && !global.Has("console") {
+	// Always bind Yao console on context to override V8 built-in console
+	if global != nil {
 		err = console.New(runtimeOption.ConsoleMode).WithDebug(runtimeOption.Debug).Set("console", ctx)
 		if err != nil {
 			runner.chResp <- err

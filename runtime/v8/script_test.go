@@ -242,3 +242,29 @@ function Loop() {
 	assert.Equal(t, "alive", echoRes, "超时熔断后新脚本应当能正常从线程池租借执行")
 }
 
+func TestExecUsesYaoConsole(t *testing.T) {
+	opt := option()
+	opt.Mode = "standard"
+	opt.ConsoleMode = "development"
+	opt.MinSize = 1
+	opt.MaxSize = 2
+	opt.HeapSizeLimit = 4294967296
+
+	prepareSetup(t, opt)
+	defer cleanupDispatcherForTest(t)
+
+	script := &Script{
+		ID:   "exec-yao-console-test",
+		File: "exec-yao-console-test.js",
+		Source: `
+function CheckConsole() {
+	console.log("runner-console-ok");
+	return Object.keys(console).sort();
+}
+`,
+	}
+
+	res := script.Exec(process.New("scripts.exec-yao-console-test.CheckConsole"))
+	assert.Equal(t, []interface{}{"error", "info", "log", "warn"}, res)
+}
+
