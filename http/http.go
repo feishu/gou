@@ -326,11 +326,15 @@ func (r *Request) Send(method string, data interface{}) *Response {
 	}
 
 	var rData interface{}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+	respContentType := resp.Header.Get("Content-Type")
+	if strings.HasPrefix(respContentType, "application/json") {
 		err = jsoniter.Unmarshal(rBody, &rData)
 		if err != nil {
 			return ResponseError(resp.StatusCode, err.Error())
 		}
+	} else if isXMLContentType(respContentType) {
+		// XML 响应直接转为 string，避免 V8 Bridge 经 json.Marshal 将 []byte 编码为 Base64
+		res.Data = string(rBody)
 	}
 
 	if rData != nil {
@@ -481,9 +485,17 @@ func (r *Request) json() bool {
 	return strings.HasPrefix(r.headers.Get("Content-Type"), "application/json")
 }
 
-// xml check if the content-type is application/xml
+// isXMLContentType 检查 Content-Type 是否为 XML 类型（application/xml、text/xml、application/soap+xml）
+func isXMLContentType(contentType string) bool {
+	mediaType := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+	return mediaType == "application/xml" ||
+		mediaType == "text/xml" ||
+		mediaType == "application/soap+xml"
+}
+
+// xml check if the content-type is application/xml, text/xml, or application/soap+xml
 func (r *Request) xml() bool {
-	return strings.HasPrefix(r.headers.Get("Content-Type"), "application/xml") || strings.HasPrefix(r.headers.Get("Content-Type"), "text/xml")
+	return isXMLContentType(r.headers.Get("Content-Type"))
 }
 
 // urlencoded check if the content-type is application/x-www-form-urlencoded

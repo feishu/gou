@@ -2,11 +2,13 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/ioutil"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/signal"
@@ -1405,7 +1407,16 @@ func TestXMLHandling(t *testing.T) {
 	assert.True(t, req.xml(), "Should detect application/xml with charset")
 
 	req.SetHeader("Content-Type", "text/xml")
-	assert.False(t, req.xml(), "text/xml is not application/xml")
+	assert.True(t, req.xml(), "Should detect text/xml content type")
+
+	req.SetHeader("Content-Type", "Text/XML; charset=utf-8")
+	assert.True(t, req.xml(), "Should detect text/xml case-insensitively with charset")
+
+	req.SetHeader("Content-Type", `application/soap+xml; charset=utf-8; action="http://example.com/Action"`)
+	assert.True(t, req.xml(), "Should detect application/soap+xml with parameters")
+
+	req.SetHeader("Content-Type", "text/plain")
+	assert.False(t, req.xml(), "Should not detect text/plain as XML")
 
 	req.SetHeader("Content-Type", "application/json")
 	assert.False(t, req.xml(), "Should not detect JSON as XML")
@@ -1446,6 +1457,82 @@ func TestXMLHandling(t *testing.T) {
 	assert.Nil(t, jsonErr, "Should be valid JSON")
 	assert.Equal(t, "test", result["Name"], "Should contain struct data")
 	assert.Equal(t, float64(123), result["Value"], "Should contain struct data")
+}
+
+func TestXMLResponseAndBinaryPreservation(t *testing.T) {
+	xmlPayload := `<?xml version="1.0" encoding="utf-8"?><soap:Envelope><soap:Body><ok>中文测试</ok></soap:Body></soap:Envelope>`
+	plainPayload := `{"success":true,"code":200}`
+	pngPayload := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/text-xml":
+			w.Header().Set("Content-Type", "text/xml; charset=utf-8")
+			w.Write([]byte(xmlPayload))
+		case "/text-xml-upper":
+			w.Header().Set("Content-Type", "Text/XML; charset=UTF-8")
+			w.Write([]byte(xmlPayload))
+		case "/app-xml":
+			w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+			w.Write([]byte(xmlPayload))
+		case "/soap-xml":
+			// 验证客户端发送的 SOAP 1.2 请求体完整送达
+			reqBody, _ := io.ReadAll(r.Body)
+			w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")
+			w.Write(reqBody)
+		case "/text-plain":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Write([]byte(plainPayload))
+		case "/image-png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(pngPayload)
+		case "/octet-stream":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Write(pngPayload)
+		}
+	}))
+	defer server.Close()
+
+	// 1. XML 响应应直接返回明文 string，且 JSON 序列化后保持明文（而非 Base64）
+	for _, path := range []string{"/text-xml", "/text-xml-upper", "/app-xml"} {
+		res := New(server.URL + path).
+			SetHeader("Content-Type", "text/xml; charset=utf-8").
+			Post(xmlPayload)
+		assert.Equal(t, 200, res.Status, path)
+		strData, ok := res.Data.(string)
+		assert.True(t, ok, "%s response data should be string, got %T", path, res.Data)
+		assert.Equal(t, xmlPayload, strData, path)
+
+		marshaled, err := json.Marshal(res)
+		assert.NoError(t, err, path)
+		var decoded map[string]interface{}
+		assert.NoError(t, json.Unmarshal(marshaled, &decoded), path)
+		assert.Equal(t, xmlPayload, decoded["data"], "%s json marshaled data should remain plain XML", path)
+	}
+
+	// 2. SOAP 1.2 请求与响应（application/soap+xml）应端到端畅通且返回明文 string
+	soapRes := New(server.URL + "/soap-xml").
+		SetHeader("Content-Type", `application/soap+xml; charset=utf-8; action="http://tempuri.org/Test"`).
+		Post(xmlPayload)
+	assert.Equal(t, 200, soapRes.Status)
+	soapStr, ok := soapRes.Data.(string)
+	assert.True(t, ok, "application/soap+xml response data should be string, got %T", soapRes.Data)
+	assert.Equal(t, xmlPayload, soapStr)
+
+	// 3. 非 XML（text/plain、image/png、application/octet-stream）必须保持 []byte，确保与现有 Base64 / 二进制链路 100% 兼容
+	plainRes := New(server.URL + "/text-plain").Get()
+	assert.Equal(t, 200, plainRes.Status)
+	plainBytes, ok := plainRes.Data.([]byte)
+	assert.True(t, ok, "text/plain response data must remain []byte, got %T", plainRes.Data)
+	assert.Equal(t, []byte(plainPayload), plainBytes)
+
+	for _, path := range []string{"/image-png", "/octet-stream"} {
+		binRes := New(server.URL + path).Get()
+		assert.Equal(t, 200, binRes.Status, path)
+		binBytes, ok := binRes.Data.([]byte)
+		assert.True(t, ok, "%s response data must remain []byte, got %T", path, binRes.Data)
+		assert.Equal(t, pngPayload, binBytes, path)
+	}
 }
 
 func TestProxyConfiguration(t *testing.T) {
